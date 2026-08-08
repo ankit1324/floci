@@ -35,6 +35,7 @@ public class StepFunctionsJsonHandler {
         return switch (action) {
             case "CreateStateMachine" -> handleCreateStateMachine(request, region);
             case "DescribeStateMachine" -> handleDescribeStateMachine(request);
+            case "UpdateStateMachine" -> handleUpdateStateMachine(request);
             case "ListStateMachines" -> handleListStateMachines(request, region);
             case "DeleteStateMachine" -> handleDeleteStateMachine(request);
             case "PublishStateMachineVersion" -> handlePublishStateMachineVersion(request);
@@ -77,6 +78,28 @@ public class StepFunctionsJsonHandler {
         response.put("stateMachineArn", sm.getStateMachineArn());
         response.put("creationDate", sm.getCreationDate());
         // Publishing a version on create is opt-in (publish=true).
+        if (request.path("publish").asBoolean(false)) {
+            var version = service.publishStateMachineVersion(sm.getStateMachineArn());
+            response.put("stateMachineVersionArn", version.getStateMachineVersionArn());
+        }
+        return Response.ok(response).build();
+    }
+
+    private Response handleUpdateStateMachine(JsonNode request) {
+        // AWS treats loggingConfiguration/tracingConfiguration as updatable fields even though
+        // Floci does not model them (CreateStateMachine ignores them too), so their presence still
+        // counts towards "at least one updatable field was supplied".
+        boolean hasOtherUpdatableField = request.hasNonNull("loggingConfiguration")
+                || request.hasNonNull("tracingConfiguration");
+        StateMachine sm = service.updateStateMachine(
+                request.path("stateMachineArn").asText(),
+                request.path("definition").asText(null),
+                request.path("roleArn").asText(null),
+                hasOtherUpdatableField
+        );
+        ObjectNode response = objectMapper.createObjectNode();
+        response.put("updateDate", sm.getUpdateDate());
+        // Publishing a version on update is opt-in, matching CreateStateMachine.
         if (request.path("publish").asBoolean(false)) {
             var version = service.publishStateMachineVersion(sm.getStateMachineArn());
             response.put("stateMachineVersionArn", version.getStateMachineVersionArn());

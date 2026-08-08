@@ -108,6 +108,42 @@ public class StepFunctionsService implements Resettable {
                 .orElseThrow(() -> new AwsException("StateMachineDoesNotExist", "State machine does not exist", 400));
     }
 
+    /**
+     * Update a state machine in place, as {@code UpdateStateMachine} does — the Terraform AWS
+     * provider updates {@code aws_sfn_state_machine} this way rather than replacing it.
+     *
+     * <p>{@code definition} and {@code roleArn} are both optional; whichever is supplied replaces
+     * the stored value and the rest is left untouched. AWS rejects a request that carries no
+     * updatable field at all, so {@code hasOtherUpdatableField} lets the caller report that a
+     * field Floci does not model (logging/tracing configuration) was present.
+     *
+     * @return the updated state machine, with {@code updateDate} set
+     */
+    public StateMachine updateStateMachine(String arn, String definition, String roleArn,
+                                           boolean hasOtherUpdatableField) {
+        StateMachine sm = describeStateMachine(arn);
+
+        boolean updatesDefinition = definition != null && !definition.isBlank();
+        boolean updatesRoleArn = roleArn != null && !roleArn.isBlank();
+        if (!updatesDefinition && !updatesRoleArn && !hasOtherUpdatableField) {
+            throw new AwsException("MissingRequiredParameter",
+                    "Either the definition, the role ARN, the LoggingConfiguration or the TracingConfiguration must be specified", 400);
+        }
+
+        if (updatesDefinition) {
+            validateDefinition(definition);
+            sm.setDefinition(definition);
+        }
+        if (updatesRoleArn) {
+            sm.setRoleArn(roleArn);
+        }
+
+        sm.setUpdateDate(System.currentTimeMillis() / 1000.0);
+        stateMachineStore.put(arn, sm);
+        LOG.infov("Updated State Machine: {0}", arn);
+        return sm;
+    }
+
     public List<StateMachine> listStateMachines(String region) {
         String prefix = "arn:aws:states:" + region + ":";
         return stateMachineStore.scan(k -> k.startsWith(prefix));
